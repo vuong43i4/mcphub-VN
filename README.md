@@ -333,3 +333,78 @@ Nếu bạn phát hiện lỗi hoặc muốn cải thiện tài liệu này, hã
 **Chúc bạn triển khai thành công! 🚀**
 
 *Cập nhật lần cuối: 2025*
+
+---
+
+## PHẦN 5: PROFILE TỐI ƯU MINI PC (8GB RAM / SSD 256GB / Core i5) + 500+ ESP32-S3
+
+Nếu mục tiêu của bạn là chạy ổn định cho số lượng thiết bị lớn (500+ ESP32-S3 XiaoZhi), nên dùng profile riêng đã tối ưu tài nguyên:
+
+```bash
+# Trong thư mục dự án
+sudo docker compose -f docker-compose.mini-pc.yml up -d
+```
+
+### Điểm tối ưu đã thêm
+
+- **PostgreSQL + pgvector** tinh chỉnh tham số bộ nhớ/IO để phù hợp máy 8GB RAM.
+- **Redis cache** để giảm tải truy vấn lặp và tăng tốc phản hồi.
+- **MCP bộ nhớ dài hạn (`mcp-memory`)** chạy bằng mã local trong repo (`mcp-memory-server/`), lưu ngữ cảnh dài hạn ra volume riêng, không mất sau khi restart.
+- **`ulimit nofile` cao** cho `mcphub` để chịu tải nhiều kết nối đồng thời từ thiết bị.
+- **Giới hạn tài nguyên từng service** để tránh container này bóp nghẹt container khác.
+
+### Cấu hình hệ điều hành khuyến nghị (host Ubuntu)
+
+Tạo file `/etc/sysctl.d/99-xiaozhi.conf`:
+
+```bash
+sudo tee /etc/sysctl.d/99-xiaozhi.conf >/dev/null <<'EOF'
+net.core.somaxconn = 65535
+net.core.netdev_max_backlog = 16384
+net.ipv4.tcp_max_syn_backlog = 8192
+net.ipv4.ip_local_port_range = 10240 65535
+net.ipv4.tcp_tw_reuse = 1
+fs.file-max = 1048576
+vm.swappiness = 10
+EOF
+
+sudo sysctl --system
+```
+
+### Theo dõi khi chạy thực tế
+
+```bash
+# Tài nguyên tổng quan
+sudo docker stats
+
+# Log MCP Hub
+sudo docker compose -f docker-compose.mini-pc.yml logs -f mcphub
+
+# Log database
+sudo docker compose -f docker-compose.mini-pc.yml logs -f db
+```
+
+### Gợi ý vận hành cho 500+ thiết bị
+
+- Chia rollout firmware theo từng nhóm 50-100 thiết bị để tránh reconnect đồng loạt.
+- Bật heartbeat cách quãng hợp lý (ví dụ 20-60s), tránh gửi quá dày.
+- Dùng LAN nội bộ ổn định, ưu tiên kết nối có dây cho máy chủ.
+- Duy trì ít nhất **20-25% RAM trống** để tránh swap khi cao điểm.
+- Backup volume `pgdata`, `appdata`, `mcp_memory_data` định kỳ.
+
+> Lưu ý: profile này ưu tiên độ ổn định và hiệu năng thực tế trên mini PC; khi vượt ngưỡng 500-1000 thiết bị hoạt động đồng thời, bạn nên tách riêng DB sang máy khác hoặc nâng lên 16GB RAM.
+
+### Mã MCP bộ nhớ dài hạn (đã tích hợp sẵn)
+
+Trong repo có sẵn service code ở thư mục `mcp-memory-server/` với các tool:
+
+- `memory_put`: lưu/cập nhật dữ liệu theo `device_id + namespace + key`
+- `memory_get`: đọc dữ liệu theo `device_id`
+- `memory_search`: tìm kiếm theo key/value/tags trong vùng nhớ của đúng 1 thiết bị
+- `memory_delete`: xoá dữ liệu theo `device_id`
+- `memory_list_recent`: lấy danh sách mới cập nhật của từng thiết bị
+
+
+Mỗi tool đều yêu cầu `device_id` để bảo đảm **mỗi thiết bị có phân vùng memory riêng**, không lẫn dữ liệu người dùng khác.
+
+Khi chạy `docker-compose.mini-pc.yml`, Docker sẽ tự build image cho service `mcp-memory` từ mã này.

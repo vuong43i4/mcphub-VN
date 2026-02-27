@@ -1,0 +1,15 @@
+{
+  "name": "xiaozhi-mcp-memory-server",
+  "version": "1.0.0",
+  "description": "Long-term memory MCP server for XiaoZhi MCP Hub",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "check": "node --check server.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.17.5",
+    "zod": "^3.24.1"
+  }
+}
